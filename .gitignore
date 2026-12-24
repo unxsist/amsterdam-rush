@@ -1,0 +1,6 @@
+/build/
+build/
+.godot/
+*.import.bak
+__pycache__/
+tools/blender/previews/

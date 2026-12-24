@@ -1,0 +1,65 @@
+name: Build
+
+# By hand only: the released builds have a richer sound set than this repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GAME: AmsterdamRush
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and export templates
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-v1
+
+      - name: Install Godot and export templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p ~/godot && cd ~/godot
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot && rm godot.zip
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$dest"
+          # Only keep the templates we export with (the full set is ~1.3 GB)
+          unzip -q -j templates.tpz 'templates/macos.zip' 'templates/windows_release_x86_64.exe' \
+            'templates/windows_debug_x86_64.exe' 'templates/linux_release.x86_64' \
+            'templates/linux_debug.x86_64' 'templates/version.txt' -d "$dest"
+          rm templates.tpz
+
+      - name: Import project
+        run: ~/godot/godot --headless --import --path . 2>&1 | tail -20
+
+      - name: Export macOS, Windows, Linux
+        run: |
+          mkdir -p build/macos build/windows build/linux
+          ~/godot/godot --headless --path . --export-release "macOS" "build/macos/${GAME}-macOS.zip"
+          ~/godot/godot --headless --path . --export-release "Windows" "build/windows/${GAME}.exe"
+          ~/godot/godot --headless --path . --export-release "Linux" "build/linux/${GAME}.x86_64"
+          ls -la build/*
+          test -s "build/macos/${GAME}-macOS.zip"
+          (cd build/windows && zip -q -9 "../${GAME}-Windows.zip" *)
+          (cd build/linux && chmod +x *.x86_64 && zip -q -9 "../${GAME}-Linux.zip" *)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmsterdamRush
+          retention-days: 3
+          path: |
+            build/macos/*.zip
+            build/*.zip
